@@ -1,9 +1,14 @@
 "use client";
 
-import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
-import { ArrowLeft, Calendar, Camera, Heart, MapPin, Shirt } from "lucide-react";
+import {
+  animate,
+  motion,
+  useMotionValue,
+  useTransform
+} from "framer-motion";
+import { ArrowLeft, Calendar, Camera, MapPin, MoveHorizontal, Shirt } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useCallback as useReactCallback, useState } from "react";
 
 interface Props {
   id: string;
@@ -15,12 +20,21 @@ interface Props {
   outfits: string | null;
 }
 
+// ── Rotation offsets per stack depth for a natural deck look ──────────────────
+const DEPTH_ROTATIONS = [1.5, -5, 8, -3, 6];
+const DEPTH_Y        = [0, 14, 25, 34, 41];
+const DEPTH_SCALE    = [1, 0.94, 0.88, 0.83, 0.78];
+const DEPTH_OPACITY  = [1, 0.9, 0.7, 0.45, 0];
+const MAX_VISIBLE    = 4;
+const AUTOPLAY_MS    = 3000;
+
+// ── Floating heart particle ────────────────────────────────────────────────────
 function FloatingHeart({ delay, x, size }: { delay: number; x: number; size: number }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 100, x }}
-      animate={{ opacity: [0, 0.6, 0], y: -180, x: x + (Math.random() - 0.5) * 60 }}
-      transition={{ duration: 4 + Math.random() * 2, delay, repeat: Infinity, repeatDelay: Math.random() * 3 + 1 }}
+      initial={{ opacity: 0, y: 80, x }}
+      animate={{ opacity: [0, 0.5, 0], y: -160, x: x + (Math.random() - 0.5) * 50 }}
+      transition={{ duration: 4 + Math.random() * 2, delay, repeat: Infinity, repeatDelay: Math.random() * 4 + 2 }}
       className="absolute bottom-0 pointer-events-none select-none"
       style={{ fontSize: size }}
     >
@@ -29,254 +43,255 @@ function FloatingHeart({ delay, x, size }: { delay: number; x: number; size: num
   );
 }
 
-const AUTOPLAY_MS = 3000;
+// ── Single draggable/stackable photo card ─────────────────────────────────────
+function PhotoCard({
+  url, depth, isTop, onSwipe, showHint, onDragStart,
+}: {
+  url: string;
+  depth: number;
+  isTop: boolean;
+  onSwipe: () => void;
+  showHint: boolean;
+  onDragStart: () => void;
+}) {
+  const x        = useMotionValue(0);
+  const rotation = useTransform(x, [-260, 0, 260], [-22 + DEPTH_ROTATIONS[0], DEPTH_ROTATIONS[0], 22 + DEPTH_ROTATIONS[0]]);
+  const flyOpacity = useTransform(x, [-160, -80, 0, 80, 160], [0, 1, 1, 1, 0]);
 
+  const handleDragEnd = async (_: unknown, info: { offset: { x: number }; velocity: { x: number } }) => {
+    const flicked = Math.abs(info.velocity.x) > 500;
+    const dragged  = Math.abs(info.offset.x) > 110;
+    if (flicked || dragged) {
+      const dir = (info.offset.x > 0 || info.velocity.x > 0) ? 1 : -1;
+      await animate(x, dir * 720, { duration: 0.28, ease: "easeOut" });
+      onSwipe();
+      x.set(0);
+    } else {
+      animate(x, 0, { type: "spring", stiffness: 320, damping: 22 });
+    }
+  };
+
+  const safeDepth = Math.min(depth, MAX_VISIBLE - 1);
+  const zIndex    = 50 - depth * 10;
+
+  return (
+    <motion.div
+      className={`absolute inset-0 rounded-[2rem] overflow-hidden shadow-2xl ${isTop ? "cursor-grab active:cursor-grabbing" : ""}`}
+      style={isTop ? { x, rotate: rotation, opacity: flyOpacity, zIndex } : { zIndex }}
+      animate={!isTop ? {
+        y: DEPTH_Y[safeDepth],
+        scale: DEPTH_SCALE[safeDepth],
+        rotate: DEPTH_ROTATIONS[safeDepth],
+        opacity: DEPTH_OPACITY[safeDepth],
+      } : { y: 0, scale: 1 }}
+      transition={{ type: "spring", stiffness: 320, damping: 28 }}
+      drag={isTop ? "x" : false}
+      dragElastic={0.18}
+      dragConstraints={{ left: 0, right: 0 }}
+      onDragStart={isTop ? onDragStart : undefined}
+      onDragEnd={handleDragEnd}
+      whileDrag={{ scale: 1.03 }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt="Memory" className="w-full h-full object-cover pointer-events-none" draggable={false} />
+
+      {/* Gradient */}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/0 to-black/0" />
+
+      {/* Swipe hint */}
+      {isTop && showHint && (
+        <motion.div
+          className="absolute bottom-5 left-0 right-0 flex justify-center"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: [0, 1, 0.6, 1], y: 0 }}
+          transition={{ delay: 0.9, duration: 0.6, repeat: Infinity, repeatDelay: 2 }}
+        >
+          <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/20 backdrop-blur-md text-white text-xs font-medium border border-white/20">
+            <MoveHorizontal className="w-3.5 h-3.5" />
+            Swipe to flip
+          </div>
+        </motion.div>
+      )}
+    </motion.div>
+  );
+}
+
+// ── Main detail component ──────────────────────────────────────────────────────
 export default function MemoryDetailClient({
   notes, createdAt, imageUrls, location, plannedDate, outfits,
 }: Props) {
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [mounted, setMounted] = useState(false);
-  const [paused, setPaused] = useState(false);
-  // Increment key on each auto-advance to restart the progress bar CSS animation
-  const [progressKey, setProgressKey] = useState(0);
+  // cards: [bottom ... top] — top = last element
+  const [cards, setCards] = useState(() => imageUrls.map((url, i) => ({ url, id: i })));
+  const [mounted, setMounted]       = useState(false);
+  const [paused, setPaused]         = useState(false);
+  const [swipeCount, setSwipeCount] = useState(0);
 
   useEffect(() => { setMounted(true); }, []);
 
+  const handleSwipe = useReactCallback(() => {
+    setCards(prev => {
+      const arr = [...prev];
+      const top = arr.pop()!;
+      return [top, ...arr];
+    });
+    setSwipeCount(c => c + 1);
+  }, []);
+
+  // Autoplay
   useEffect(() => {
     if (imageUrls.length <= 1 || paused) return;
-    const timer = setInterval(() => {
-      setActiveIdx(i => (i + 1) % imageUrls.length);
-      setProgressKey(k => k + 1);
-    }, AUTOPLAY_MS);
-    return () => clearInterval(timer);
-  }, [imageUrls.length, paused]);
+    const t = setInterval(handleSwipe, AUTOPLAY_MS);
+    return () => clearInterval(t);
+  }, [imageUrls.length, paused, handleSwipe]);
 
-  const goTo = (i: number) => {
-    if (i === activeIdx) return;
-    setActiveIdx(i);
-    setProgressKey(k => k + 1);
-    setPaused(true);
-    setTimeout(() => setPaused(false), 6000);
-  };
+  const topCardId = cards[cards.length - 1]?.id ?? 0;
+  const hasImages = imageUrls.length > 0;
 
   const dateLabel = plannedDate
     ? new Date(plannedDate).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })
     : new Date(createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
-  const hasImages = imageUrls.length > 0;
-  const heartPositions = [12, 28, 45, 62, 78];
+  const heartPositions = [8, 25, 44, 63, 82];
 
   return (
-    <div className="min-h-screen relative overflow-hidden">
-      <div className="absolute top-[-15%] left-[-10%] w-[50%] h-[50%] bg-rose-500/15 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[45%] bg-pink-400/10 rounded-full blur-[120px] pointer-events-none" />
+    <div className="relative overflow-hidden flex-1">
+      {/* Ambient glows */}
+      <div className="absolute top-[-10%] left-[-5%] w-[45%] h-[45%] bg-rose-500/20 rounded-full blur-[130px] pointer-events-none" />
+      <div className="absolute bottom-[-5%] right-[-5%] w-[35%] h-[40%] bg-pink-400/10 rounded-full blur-[110px] pointer-events-none" />
+      <div className="absolute top-[40%] right-[20%] w-[20%] h-[20%] bg-violet-400/8 rounded-full blur-[80px] pointer-events-none" />
 
+      {/* Floating hearts */}
       {mounted && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           {heartPositions.map((x, i) => (
-            <FloatingHeart key={i} delay={i * 0.9} x={x * (typeof window !== "undefined" ? window.innerWidth / 100 : 1)} size={14 + i * 10} />
+            <FloatingHeart key={i} delay={i * 1.1} x={x * (window.innerWidth / 100)} size={16 + i * 8} />
           ))}
         </div>
       )}
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 relative z-10">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 relative z-10">
         {/* Back */}
         <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.4 }}>
-          <Link href="/memories" className="inline-flex items-center gap-2 text-sm text-foreground/60 hover:text-rose-500 transition-colors mb-8 group">
+          <Link href="/memories" className="inline-flex items-center gap-2 text-sm text-foreground/60 hover:text-rose-500 transition-colors mb-10 group">
             <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
             Back to memories
           </Link>
         </motion.div>
 
-        <motion.div
-          layout
-          className="space-y-8"
-          transition={{ type: "spring", stiffness: 300, damping: 30 }}
-        >
-          {/* ── Photo viewer ────────────────────────────── */}
+        {/* ── Side-by-side grid ─────────────────────────────────────────────── */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+
+          {/* LEFT — Card stack ──────────────────────────────────────────────── */}
           <motion.div
-            layout
-            initial={{ opacity: 0, y: 40 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, ease: "easeOut" }}
-            className="space-y-3 w-full"
+            initial={{ opacity: 0, x: -40 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.6, ease: "easeOut" }}
           >
             {hasImages ? (
               <>
-                {/* Main photo */}
-                <motion.div
-                  layout
-                  className="relative w-full rounded-3xl overflow-hidden bg-foreground/5 shadow-2xl shadow-rose-500/10"
-                  style={{ aspectRatio: "16/10", minHeight: 340 }}
-                >
-                  <AnimatePresence mode="wait">
-                    <motion.img
-                      key={activeIdx}
-                      src={imageUrls[activeIdx]}
-                      alt={`Memory photo ${activeIdx + 1}`}
-                      initial={{ opacity: 0, scale: 1.05 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.96 }}
-                      transition={{ duration: 0.45, ease: "easeOut" }}
-                      className="absolute inset-0 w-full h-full object-cover"
-                    />
-                  </AnimatePresence>
-
-                  {/* Gradient overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
-
-                  {/* Autoplay progress bar — replays via key */}
-                  {imageUrls.length > 1 && !paused && (
-                    <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/10">
-                      <motion.div
-                        key={progressKey}
-                        className="h-full bg-rose-400/80 origin-left"
-                        initial={{ scaleX: 0 }}
-                        animate={{ scaleX: 1 }}
-                        transition={{ duration: AUTOPLAY_MS / 1000, ease: "linear" }}
+                {/* Stack container */}
+                <div className="relative mx-auto" style={{ height: 460, maxWidth: 380 }}>
+                  {cards.map(({ url, id }, i) => {
+                    const depth = cards.length - 1 - i;
+                    return (
+                      <PhotoCard
+                        key={id}
+                        url={url}
+                        depth={depth}
+                        isTop={depth === 0}
+                        onSwipe={handleSwipe}
+                        showHint={swipeCount === 0 && imageUrls.length > 1}
+                        onDragStart={() => { setPaused(true); setTimeout(() => setPaused(false), 6000); }}
                       />
-                    </div>
-                  )}
+                    );
+                  })}
+                </div>
 
-                  {/* Photo count pill — layoutId makes it morph with dots */}
-                  {imageUrls.length > 1 && (
-                    <motion.div
-                      layout
-                      className="absolute top-3 right-3 px-2.5 py-1 rounded-full text-xs font-semibold bg-black/60 text-white backdrop-blur-sm border border-white/10"
-                    >
-                      <AnimatePresence mode="wait">
-                        <motion.span
-                          key={activeIdx}
-                          initial={{ opacity: 0, y: -6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: 6 }}
-                          transition={{ duration: 0.2 }}
-                          className="block"
-                        >
-                          {activeIdx + 1} / {imageUrls.length}
-                        </motion.span>
-                      </AnimatePresence>
-                    </motion.div>
-                  )}
-                </motion.div>
-
-                {/* Thumbnails + dot indicators */}
+                {/* Dot indicators */}
                 {imageUrls.length > 1 && (
-                  <LayoutGroup>
-                    <div className="space-y-3">
-                      {/* Thumbnail strip */}
-                      <div className="flex gap-2 overflow-x-auto pb-1">
-                        {imageUrls.map((url, i) => (
-                          <motion.button
-                            key={i}
-                            type="button"
-                            layout
-                            whileHover={{ scale: 1.06 }}
-                            whileTap={{ scale: 0.94 }}
-                            onClick={() => goTo(i)}
-                            className={`relative shrink-0 w-16 h-16 rounded-xl overflow-hidden transition-opacity ${
-                              i === activeIdx ? "opacity-100" : "opacity-50 hover:opacity-80"
-                            }`}
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={url} alt={`Thumbnail ${i + 1}`} className="w-full h-full object-cover" />
-
-                            {/* layoutId ring — slides between active thumbnails */}
-                            {i === activeIdx && (
-                              <motion.div
-                                layoutId="thumb-ring"
-                                className="absolute inset-0 rounded-xl ring-2 ring-rose-500 ring-offset-1 ring-offset-background shadow-lg shadow-rose-500/40"
-                                transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                              />
-                            )}
-                          </motion.button>
-                        ))}
-                      </div>
-
-                      {/* Dot indicators — active dot slides */}
-                      <div className="flex items-center justify-center gap-2">
-                        {imageUrls.map((_, i) => (
-                          <motion.button
-                            key={i}
-                            type="button"
-                            onClick={() => goTo(i)}
-                            layout
-                            className="relative h-1.5 rounded-full overflow-hidden bg-foreground/20 cursor-pointer"
-                            animate={{ width: i === activeIdx ? 28 : 8 }}
+                  <div className="flex items-center justify-center gap-2 mt-8">
+                    {imageUrls.map((_, i) => (
+                      <motion.button
+                        key={i}
+                        type="button"
+                        onClick={() => {
+                          // Rotate stack until this photo is on top
+                          setCards(prev => {
+                            const target = prev.find(c => c.id === i)!;
+                            const without = prev.filter(c => c.id !== i);
+                            return [...without, target];
+                          });
+                        }}
+                        className="relative h-2 rounded-full overflow-hidden bg-foreground/20 cursor-pointer"
+                        animate={{ width: i === topCardId ? 28 : 8 }}
+                        transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                      >
+                        {i === topCardId && (
+                          <motion.div
+                            layoutId="stack-dot"
+                            className="absolute inset-0 bg-rose-500 rounded-full"
                             transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                          >
-                            {i === activeIdx && (
-                              <motion.div
-                                layoutId="dot-active"
-                                className="absolute inset-0 bg-rose-500 rounded-full"
-                                transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                              />
-                            )}
-                          </motion.button>
-                        ))}
-                      </div>
-                    </div>
-                  </LayoutGroup>
+                          />
+                        )}
+                      </motion.button>
+                    ))}
+                  </div>
                 )}
               </>
             ) : (
-              <motion.div layout className="w-full aspect-[4/3] rounded-3xl bg-rose-50 dark:bg-rose-950/20 flex flex-col items-center justify-center gap-3">
-                <Camera className="w-12 h-12 text-rose-200 dark:text-rose-800" />
-                <p className="text-sm text-foreground/40">No photos for this memory</p>
-              </motion.div>
+              <div className="flex items-center justify-center h-60 rounded-3xl glass-panel">
+                <div className="text-center">
+                  <Camera className="w-12 h-12 text-rose-200 dark:text-rose-800 mx-auto mb-3" />
+                  <p className="text-sm text-foreground/40">No photos for this memory</p>
+                </div>
+              </div>
             )}
           </motion.div>
 
-          {/* ── Info cards ──────────────────────────────── */}
+          {/* RIGHT — Date info ──────────────────────────────────────────────── */}
           <motion.div
-            layout
-            className="grid grid-cols-1 sm:grid-cols-2 gap-4"
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
+            initial={{ opacity: 0, x: 40 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.6, delay: 0.15, ease: "easeOut" }}
+            className="space-y-5"
           >
-            {/* Location */}
-            <motion.div
-              layout
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.15 }}
-              className="glass-panel rounded-3xl px-6 py-5 sm:col-span-2"
-            >
-              <div className="flex items-center gap-2 text-rose-500 text-xs font-semibold uppercase tracking-wider mb-2">
-                <MapPin className="w-3.5 h-3.5" />
-                Location
-              </div>
-              <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-foreground leading-tight">
+            {/* Location name */}
+            <motion.div layout className="space-y-1">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-rose-500 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5" /> Date Spot
+              </p>
+              <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-foreground leading-tight">
                 {location?.name || "Our Date"}
               </h1>
               {location?.description && (
-                <p className="text-foreground/60 mt-2 leading-relaxed text-sm">{location.description}</p>
+                <p className="text-foreground/60 leading-relaxed text-sm mt-2">{location.description}</p>
               )}
             </motion.div>
 
             {/* Date */}
             <motion.div
               layout
-              initial={{ opacity: 0, y: 25 }}
+              initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.22 }}
-              className="glass-panel px-5 py-4 rounded-2xl flex items-center gap-3"
+              transition={{ delay: 0.3 }}
+              className="flex items-center gap-3 glass-panel px-5 py-4 rounded-2xl w-fit"
             >
-              <Calendar className="w-4 h-4 text-rose-500 shrink-0" />
-              <span className="text-sm text-foreground/80">{dateLabel}</span>
+              <span className="text-xl">📅</span>
+              <span className="text-sm text-foreground/80 font-medium">{dateLabel}</span>
             </motion.div>
 
-            {/* Photo count */}
+            {/* Photo count pill */}
             {imageUrls.length > 0 && (
               <motion.div
                 layout
-                initial={{ opacity: 0, y: 25 }}
+                initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.28 }}
-                className="glass-panel px-5 py-4 rounded-2xl flex items-center gap-3"
+                transition={{ delay: 0.35 }}
+                className="flex items-center gap-3 glass-panel px-5 py-4 rounded-2xl w-fit"
               >
-                <Camera className="w-4 h-4 text-rose-500 shrink-0" />
-                <span className="text-sm text-foreground/80">
-                  {imageUrls.length} photo{imageUrls.length > 1 ? "s" : ""} from this date
+                <span className="text-xl">📷</span>
+                <span className="text-sm text-foreground/80 font-medium">
+                  {imageUrls.length} photo{imageUrls.length !== 1 ? "s" : ""} from this date
                 </span>
               </motion.div>
             )}
@@ -285,16 +300,15 @@ export default function MemoryDetailClient({
             {outfits && (
               <motion.div
                 layout
-                initial={{ opacity: 0, y: 25 }}
+                initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.33 }}
-                className="glass-panel px-5 py-4 rounded-2xl space-y-1 sm:col-span-2"
+                transition={{ delay: 0.4 }}
+                className="glass-panel px-5 py-4 rounded-2xl"
               >
-                <div className="flex items-center gap-2 text-rose-400 text-xs font-semibold uppercase tracking-wider">
-                  <Shirt className="w-3.5 h-3.5" />
-                  Outfits
-                </div>
-                <p className="text-sm text-foreground/70 italic">{outfits}</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-foreground/40 mb-1.5 flex items-center gap-1.5">
+                  <Shirt className="w-3.5 h-3.5" /> Outfits
+                </p>
+                <p className="text-foreground/80 italic">{outfits}</p>
               </motion.div>
             )}
 
@@ -302,27 +316,36 @@ export default function MemoryDetailClient({
             {notes && (
               <motion.div
                 layout
-                initial={{ opacity: 0, y: 25 }}
+                initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.38 }}
-                className="relative sm:col-span-2"
+                transition={{ delay: 0.45 }}
+                className="relative glass-panel rounded-3xl px-6 py-6"
               >
-                <div className="absolute -top-3 -left-1 text-5xl leading-none text-rose-500/20 font-serif select-none">&ldquo;</div>
-                <blockquote className="glass-panel rounded-3xl px-6 py-5 relative">
-                  <p className="text-foreground/90 leading-relaxed italic font-serif text-lg">{notes}</p>
-                  <motion.div
-                    layout
-                    className="mt-4 flex items-center gap-1.5 text-rose-400"
-                  >
-                    <Heart className="w-3.5 h-3.5 fill-rose-400" />
-                    <Heart className="w-3 h-3 fill-rose-300 opacity-70" />
-                    <Heart className="w-2.5 h-2.5 fill-rose-200 opacity-50" />
-                  </motion.div>
-                </blockquote>
+                <span className="absolute -top-5 -left-2 text-[5rem] leading-none text-rose-400/20 font-serif select-none pointer-events-none">
+                  &ldquo;
+                </span>
+                <p className="font-serif italic text-foreground/90 text-lg leading-relaxed relative z-10">
+                  {notes}
+                </p>
+                <div className="mt-4 flex items-center gap-1 text-rose-400 text-sm">
+                  ❤️&nbsp;<span className="text-xs">with love</span>
+                </div>
               </motion.div>
             )}
+
+            {/* Calendar date added */}
+            <motion.p
+              layout
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.55 }}
+              className="text-xs text-foreground/30 flex items-center gap-1.5 pt-1"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              Memory saved on {new Date(createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}
+            </motion.p>
           </motion.div>
-        </motion.div>
+        </div>
       </div>
     </div>
   );

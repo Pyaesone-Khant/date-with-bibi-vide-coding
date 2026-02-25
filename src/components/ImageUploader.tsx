@@ -46,7 +46,7 @@ export function ImageUploader({ folder, onUploaded, onCleared, label = "Photo" }
   return (
     <div className="space-y-1.5">
       <p className="text-sm font-medium text-rose-500">
-        {label} <span className="text-foreground/40 font-normal">(Optional)</span>
+        {label}
       </p>
 
       {preview ? (
@@ -150,7 +150,7 @@ export function MultiImageUploader({ folder, maxFiles = 5, onChanged }: MultiIma
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-rose-500">
-          Photos <span className="text-foreground/40 font-normal">(up to {maxFiles}, optional)</span>
+          Photos <span className="text-foreground/40 font-normal">(up to {maxFiles})</span>
         </p>
         <span className="text-xs text-foreground/40">{slots.length}/{maxFiles}</span>
       </div>

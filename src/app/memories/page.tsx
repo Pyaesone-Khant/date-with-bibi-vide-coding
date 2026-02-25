@@ -9,7 +9,7 @@ export default async function MemoriesPage() {
   const memories = (await getMemories()) || [];
 
   return (
-    <div className="min-h-screen relative overflow-hidden py-12">
+    <div className="flex-1 relative overflow-hidden py-12">
       {/* Background blobs */}
       <div className="absolute top-[20%] right-[-10%] w-[50%] h-[50%] bg-rose-300/10 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-[10%] left-[-5%] w-[30%] h-[30%] bg-pink-400/5 rounded-full blur-[100px] pointer-events-none" />

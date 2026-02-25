@@ -35,7 +35,7 @@ export default function RootLayout({
       <body className={`${delius.className} antialiased min-h-screen flex flex-col`}>
         <MantineProvider theme={theme}>
           <Navbar />
-          <main className="flex-1 pt-16">
+          <main className="flex flex-col flex-1 pt-16">
             {children}
           </main>
         </MantineProvider>

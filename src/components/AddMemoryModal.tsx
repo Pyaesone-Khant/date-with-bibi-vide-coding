@@ -16,20 +16,27 @@ interface AddMemoryModalProps {
 export function AddMemoryModal({ isOpen, onClose, onSubmit, locationName }: AddMemoryModalProps) {
   const [loading, setLoading] = useState(false);
   const [uploadedUrls, setUploadedUrls] = useState<string[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
 
   const form = useForm({ initialValues: { notes: "" } });
 
   const handleClose = () => {
     form.reset();
     setUploadedUrls([]);
+    setImageError(null);
     onClose();
   };
 
   const handleSubmit = async (values: typeof form.values) => {
+    if (uploadedUrls.length === 0) {
+      setImageError("Please add at least one photo for this memory.");
+      return;
+    }
+    setImageError(null);
     setLoading(true);
     try {
       await onSubmit({
-        image_urls: uploadedUrls.length > 0 ? uploadedUrls : undefined,
+        image_urls: uploadedUrls,
         notes: values.notes || undefined,
       });
       form.reset();
@@ -68,11 +75,18 @@ export function AddMemoryModal({ isOpen, onClose, onSubmit, locationName }: AddM
       )}
 
       <form onSubmit={form.onSubmit(handleSubmit)} className="space-y-4">
-        <MultiImageUploader
-          folder="memories"
-          maxFiles={5}
-          onChanged={setUploadedUrls}
-        />
+        <div>
+          <MultiImageUploader
+            folder="memories"
+            maxFiles={5}
+            onChanged={(urls) => { setUploadedUrls(urls); if (urls.length > 0) setImageError(null); }}
+          />
+          {imageError && (
+            <p className="text-xs text-red-500 mt-1.5 flex items-center gap-1">
+              <span>⚠️</span> {imageError}
+            </p>
+          )}
+        </div>
 
         <Textarea
           label="Caption / Notes"
