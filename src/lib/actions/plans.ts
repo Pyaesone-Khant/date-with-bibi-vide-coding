@@ -28,6 +28,34 @@ export async function getUpcomingPlans() {
     return data;
 }
 
+export async function getCompletedPlans() {
+    const supabase = await createClient();
+
+    const { data, error } = await supabase
+        .from("date_plans")
+        .select(`
+      *,
+      locations (
+        id,
+        name,
+        description,
+        image_url
+      ),
+      memories (
+        id
+      )
+    `)
+        .eq("status", "completed")
+        .order("planned_date", { ascending: false });
+
+    if (error) {
+        console.error("Error fetching completed plans:", error);
+        return [];
+    }
+
+    return data;
+}
+
 export async function getDatePlans() {
     const supabase = await createClient();
 
@@ -102,3 +130,28 @@ export async function updateDatePlan(
 
     return data;
 }
+
+export async function completeDatePlan(planId: string) {
+    const supabase = await createClient();
+
+    // Safety: only transition from 'planned' → 'completed'
+    const { data, error } = await supabase
+        .from("date_plans")
+        .update({ status: "completed" })
+        .eq("id", planId)
+        .eq("status", "planned")
+        .select()
+        .single();
+
+    if (error) {
+        console.error("Error completing date plan:", error);
+        throw new Error(error.message);
+    }
+
+    revalidatePath("/admin");
+    revalidatePath("/");
+    revalidatePath("/memories");
+
+    return data;
+}
+

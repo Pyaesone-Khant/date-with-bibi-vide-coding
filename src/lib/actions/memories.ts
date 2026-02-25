@@ -1,13 +1,14 @@
 "use server";
 
 import { createClient } from "@/utils/supabase/server";
+import { revalidatePath } from "next/cache";
 
 export async function getMemories() {
-    const supabase = await createClient();
+  const supabase = await createClient();
 
-    const { data, error } = await supabase
-        .from("memories")
-        .select(`
+  const { data, error } = await supabase
+    .from("memories")
+    .select(`
       *,
       date_plans (
         id,
@@ -19,12 +20,57 @@ export async function getMemories() {
         )
       )
     `)
-        .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false });
 
-    if (error) {
-        console.error("Error fetching memories:", error);
-        return [];
-    }
+  if (error) {
+    console.error("Error fetching memories:", error);
+    return [];
+  }
 
-    return data;
+  return data;
+}
+
+export async function createMemory(formData: {
+  date_plan_id: string;
+  image_url?: string;
+  notes?: string;
+}) {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("memories")
+    .insert([{
+      date_plan_id: formData.date_plan_id,
+      image_url: formData.image_url || null,
+      notes: formData.notes || null,
+    }])
+    .select()
+    .single();
+
+  if (error) {
+    console.error("Error creating memory:", error);
+    throw new Error(error.message);
+  }
+
+  revalidatePath("/memories");
+  revalidatePath("/admin");
+
+  return data;
+}
+
+export async function deleteMemory(memoryId: string) {
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("memories")
+    .delete()
+    .eq("id", memoryId);
+
+  if (error) {
+    console.error("Error deleting memory:", error);
+    throw new Error(error.message);
+  }
+
+  revalidatePath("/memories");
+  revalidatePath("/admin");
 }
