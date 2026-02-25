@@ -30,18 +30,51 @@ export async function getMemories() {
   return data;
 }
 
+export async function getMemoryById(id: string) {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("memories")
+    .select(`
+      *,
+      date_plans (
+        id,
+        planned_date,
+        outfits,
+        locations (
+          id,
+          name,
+          description,
+          image_url
+        )
+      )
+    `)
+    .eq("id", id)
+    .single();
+
+  if (error) {
+    console.error("Error fetching memory:", error);
+    return null;
+  }
+
+  return data;
+}
+
 export async function createMemory(formData: {
   date_plan_id: string;
-  image_url?: string;
+  image_urls?: string[];
   notes?: string;
 }) {
   const supabase = await createClient();
+
+  const urls = formData.image_urls ?? [];
 
   const { data, error } = await supabase
     .from("memories")
     .insert([{
       date_plan_id: formData.date_plan_id,
-      image_url: formData.image_url || null,
+      image_url: urls[0] ?? null,          // first photo as thumbnail
+      image_urls: urls,
       notes: formData.notes || null,
     }])
     .select()

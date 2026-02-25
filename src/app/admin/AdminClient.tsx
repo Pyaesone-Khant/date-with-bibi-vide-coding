@@ -38,11 +38,11 @@ export function AdminClient({ locations, upcomingDates, completedDates }: AdminC
     setAddModalOpen(false);
   };
 
-  const handleAddMemory = async (values: { image_url?: string; notes?: string }) => {
+  const handleAddMemory = async (values: { image_urls?: string[]; notes?: string }) => {
     if (!memoryModalPlan) return;
     await createMemory({
       date_plan_id: memoryModalPlan.id,
-      image_url: values.image_url,
+      image_urls: values.image_urls,
       notes: values.notes,
     });
     setMemoryModalPlan(null);

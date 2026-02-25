@@ -26,6 +26,7 @@ export interface Memory {
     date_plan_id: string;
     notes: string | null;
     image_url: string | null;
+    image_urls: string[];
     created_at: string;
 }
 

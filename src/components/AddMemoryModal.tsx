@@ -1,27 +1,27 @@
-import { Button, Modal, Textarea, TextInput } from "@mantine/core";
+"use client";
+
+import { MultiImageUploader } from "@/components/ImageUploader";
+import { Button, Modal, Textarea } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { Camera, Heart, Image } from "lucide-react";
+import { Camera, Heart } from "lucide-react";
 import { useState } from "react";
 
 interface AddMemoryModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (values: { image_url?: string; notes?: string }) => Promise<void>;
+  onSubmit: (values: { image_urls?: string[]; notes?: string }) => Promise<void>;
   locationName?: string;
 }
 
 export function AddMemoryModal({ isOpen, onClose, onSubmit, locationName }: AddMemoryModalProps) {
   const [loading, setLoading] = useState(false);
+  const [uploadedUrls, setUploadedUrls] = useState<string[]>([]);
 
-  const form = useForm({
-    initialValues: {
-      image_url: "",
-      notes: "",
-    },
-  });
+  const form = useForm({ initialValues: { notes: "" } });
 
   const handleClose = () => {
     form.reset();
+    setUploadedUrls([]);
     onClose();
   };
 
@@ -29,10 +29,11 @@ export function AddMemoryModal({ isOpen, onClose, onSubmit, locationName }: AddM
     setLoading(true);
     try {
       await onSubmit({
-        image_url: values.image_url || undefined,
+        image_urls: uploadedUrls.length > 0 ? uploadedUrls : undefined,
         notes: values.notes || undefined,
       });
       form.reset();
+      setUploadedUrls([]);
       onClose();
     } catch (e) {
       console.error("Failed to add memory:", e);
@@ -67,26 +68,19 @@ export function AddMemoryModal({ isOpen, onClose, onSubmit, locationName }: AddM
       )}
 
       <form onSubmit={form.onSubmit(handleSubmit)} className="space-y-4">
-        <TextInput
-          label="Photo URL (Optional)"
-          placeholder="https://..."
-          leftSection={<Image className="w-4 h-4 text-rose-500" />}
-          {...form.getInputProps("image_url")}
-          classNames={{
-            input:
-              "!bg-background/50 !border-border/50 focus:!border-rose-500/50 placeholder:!text-foreground/30",
-            label: "!text-rose-500 !font-medium !mb-1.5",
-          }}
+        <MultiImageUploader
+          folder="memories"
+          maxFiles={5}
+          onChanged={setUploadedUrls}
         />
 
         <Textarea
-          label="Caption / Notes (Optional)"
+          label="Caption / Notes"
           placeholder="Write a little something about this memory..."
           rows={3}
           {...form.getInputProps("notes")}
           classNames={{
-            input:
-              "!bg-background/50 !border-border/50 focus:!border-rose-500/50 placeholder:!text-foreground/30",
+            input: "!bg-background/50 !border-border/50 focus:!border-rose-500/50 placeholder:!text-foreground/30",
             label: "!text-rose-500 !font-medium !mb-1.5",
           }}
         />

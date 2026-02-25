@@ -1,8 +1,9 @@
 "use client";
 
-import { Button, Modal, TextInput, Textarea } from "@mantine/core";
+import { ImageUploader } from "@/components/ImageUploader";
+import { Button, Modal, Textarea, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { ImagePlus, MapPin, Type } from "lucide-react";
+import { MapPin, Type } from "lucide-react";
 import { useState } from "react";
 
 interface AddLocationModalProps {
@@ -11,30 +12,40 @@ interface AddLocationModalProps {
   onSubmit: (values: { name: string; description: string; image_url: string }) => Promise<void>;
 }
 
-const imageRegex = /^https?:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?$/i;
-
 export function AddLocationModal({ isOpen, onClose, onSubmit }: AddLocationModalProps) {
   const [loading, setLoading] = useState(false);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | undefined>(undefined);
+  const [imageError, setImageError] = useState<string | null>(null);
 
   const form = useForm({
     initialValues: {
       name: "",
       description: "",
-      image_url: "",
     },
     validate: {
-      name: (value) => (value.trim().length > 10 ? null : "Location name is required"),
-      image_url: (value) => (imageRegex.test(value) ? null : "Invalid image URL!"),
-      description: (value) => (value.trim().length > 20 ? null : "Description is required"),
+      name: (value) => (value.trim().length > 2 ? null : "Location name is required"),
+      description: (value) => (value.trim().length > 10 ? null : "Please add a description"),
     },
   });
 
-  const handleSubmit = async (values: typeof form.values) => {
-    setLoading(true);
+  const handleClose = () => {
+    form.reset();
+    setUploadedImageUrl(undefined);
+    setImageError(null);
+    onClose();
+  };
 
+  const handleSubmit = async (values: typeof form.values) => {
+    if (!uploadedImageUrl) {
+      setImageError("Please upload a location photo.");
+      return;
+    }
+    setImageError(null);
+    setLoading(true);
     try {
-      await onSubmit(values);
+      await onSubmit({ ...values, image_url: uploadedImageUrl });
       form.reset();
+      setUploadedImageUrl(undefined);
     } finally {
       setLoading(false);
     }
@@ -43,7 +54,7 @@ export function AddLocationModal({ isOpen, onClose, onSubmit }: AddLocationModal
   return (
     <Modal
       opened={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={<span className="font-bold text-lg">Add New Location</span>}
       centered
       radius="md"
@@ -61,8 +72,7 @@ export function AddLocationModal({ isOpen, onClose, onSubmit }: AddLocationModal
           leftSection={<Type className="w-4 h-4 text-rose-500" />}
           {...form.getInputProps("name")}
           classNames={{
-            input:
-              "!bg-background/50 !border-border/50 focus:!border-rose-500/50",
+            input: "!bg-background/50 !border-border/50 focus:!border-rose-500/50",
             label: "!text-rose-500 !font-medium !mb-1.5",
             error: "!text-red-500 !text-xs !mt-1",
           }}
@@ -74,23 +84,21 @@ export function AddLocationModal({ isOpen, onClose, onSubmit }: AddLocationModal
           {...form.getInputProps("description")}
           minRows={3}
           classNames={{
-            input:
-              "!bg-background/50 !border-border/50 focus:!border-rose-500/50",
+            input: "!bg-background/50 !border-border/50 focus:!border-rose-500/50",
             label: "!text-rose-500 !font-medium !mb-1.5",
+            error: "!text-red-500 !text-xs !mt-1",
           }}
         />
 
-        <TextInput
-          label="Image URL"
-          placeholder="https://images.unsplash.com/..."
-          leftSection={<ImagePlus className="w-4 h-4 text-rose-500" />}
-          {...form.getInputProps("image_url")}
-          classNames={{
-            input:
-              "!bg-background/50 !border-border/50 focus:!border-rose-500/50",
-            label: "!text-rose-500 !font-medium !mb-1.5",
-          }}
-        />
+        <div>
+          <ImageUploader
+            folder="locations"
+            label="Location Photo"
+            onUploaded={(url) => { setUploadedImageUrl(url); setImageError(null); }}
+            onCleared={() => setUploadedImageUrl(undefined)}
+          />
+          {imageError && <p className="text-xs text-red-500 mt-1">{imageError}</p>}
+        </div>
 
         <Button
           type="submit"
